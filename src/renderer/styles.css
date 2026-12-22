@@ -141,7 +141,7 @@ legend { font-weight: 600; font-size: 13px; margin-bottom: 10px; }
 #dock-options { display: grid; gap: 10px; margin-top: 10px; }
 
 .dock-icon-picker { min-width: 0; margin: 4px 0 0; }
-.dock-icon-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 8px; }
+.dock-icon-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .dock-icon-grid > p { grid-column: 1 / -1; }
 .dock-icon-option { position: relative; cursor: pointer; }
 .dock-icon-option > input { position: absolute; opacity: 0; }
@@ -155,3 +155,22 @@ legend { font-weight: 600; font-size: 13px; margin-bottom: 10px; }
 .updates .folder { align-items: center; font-size: 13px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
 .updates .folder button { flex-shrink: 0; }
 .updates .disclaimer { padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
+
+.sidebar-status { display: flex; align-items: center; gap: 8px; margin-top: 12px; min-height: 36px; }
+.sidebar-status p { margin: 0 0 0 3px; white-space: nowrap; }
+.update-control { position: relative; }
+#install-update { width: 36px; padding: 0; border-radius: 50%; color: var(--accent); background: var(--surface); border-color: var(--rule); }
+#install-update:hover { background: var(--selection); }
+#install-update [data-icon], #install-update svg { width: 20px; height: 20px; }
+#install-update[aria-busy="true"] { cursor: progress; }
+#install-update[aria-busy="true"] span { display: none; }
+#install-update[aria-busy="true"]::before { content: ''; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--rule); border-top-color: currentColor; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #install-update[aria-busy="true"]::before { animation: none; } }
+#update-tip { display: none; position: absolute; z-index: 4; left: 0; bottom: calc(100% + 10px); width: max-content; min-width: 190px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 12px; background: var(--surface); box-shadow: 0 4px 20px #0002; pointer-events: none; font-size: 13px; }
+.update-control:hover #update-tip, .update-control:focus-within #update-tip { display: grid; gap: 4px; }
+#update-info { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+#update-bar { width: 100%; height: 6px; margin-top: 4px; accent-color: var(--accent); }
+.custom-background { display: flex; align-items: center; gap: 12px; grid-column: 1 / -1; margin: 4px 0; font-size: 13px; }
+.custom-background input { width: 44px; height: 36px; padding: 3px; cursor: pointer; }
+.custom-background output { margin-left: auto; font: 12px var(--mono); color: var(--muted); }

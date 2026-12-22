@@ -48,3 +48,25 @@ test('the icon tint preserves the light Claude mark and transparent pixels', () 
   assert.deepEqual(tinted.subarray(0, 8), original.subarray(0, 8));
   assert.notDeepEqual(tinted.subarray(8), original.subarray(8));
 });
+
+test('download reports are throttled, show a measured ETA and always finish', async () => {
+  const { downloadMeter } = await import('../src/core/progress.mjs');
+  const reports = [];
+  let now = 0;
+  const meter = downloadMeter(10000, event => reports.push(event), () => now);
+  meter(0);
+  now = 50; meter(50);
+  assert.equal(reports.length, 1);
+  now = 500; meter(500);
+  now = 1000; meter(1000);
+  assert.equal(reports.at(-1).seconds, null);
+  now = 2000; meter(2000);
+  assert.equal(reports.at(-1).seconds, 8);
+  now = 9000; meter(2200);
+  assert.equal(reports.at(-1).seconds, null);
+  meter(10000);
+  assert.equal(reports.at(-1).received, 10000);
+  meter(10000, 'verifying');
+  meter(10000, 'installing');
+  assert.deepEqual(reports.slice(-2).map(item => item.phase), ['verifying', 'installing']);
+});

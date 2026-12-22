@@ -38,14 +38,15 @@ export class Launcher {
     }
     return { desktop, code: findExecutable('code', settings.cliExecutable) };
   }
-  async dockPreviews() {
+  async dockPreviews(background) {
     const source = process.platform === 'darwin' && (await this.detect()).desktop;
     if (!source) throw new Error('Install Claude Desktop to preview its Dock icons.');
     const icons = await macDockIcons(source);
-    return Object.fromEntries(Object.entries(icons).map(([key, icon]) => [key, icon.preview]));
+    return background === undefined ? icons.previews : icons.preview(background);
   }
   async dockIcon(profile, source) {
-    return profile.dockIcon && profile.dockIcon !== 'default' ? (await macDockIcons(source))[profile.dockIcon].file : null;
+    const key = profile.dockBackground || profile.dockIcon;
+    return key && key !== 'default' ? (await macDockIcons(source)).file(key) : null;
   }
   async desktopUpdates() {
     const source = (await this.detect()).desktop;

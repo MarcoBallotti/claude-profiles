@@ -198,3 +198,17 @@ test('case-insensitive environment keys cannot retain Windows auth overrides', (
   const env = isolatedEnvironment({ original: false, codePath: '/correct' }, { anthropic_api_key: 'synthetic', Claude_Config_Dir: '/wrong' });
   assert.equal(env.anthropic_api_key, undefined); assert.equal(env.Claude_Config_Dir, undefined); assert.equal(env.CLAUDE_CONFIG_DIR, '/correct');
 });
+
+test('custom Dock backgrounds survive reload and can be reset to presets', t => {
+  const { store, context } = fixture(t);
+  const input = { ...store.state.profiles[1], customDock: true, dockIcon: 'default', dockBackground: '#008a4F' };
+  store.save(input);
+  const fresh = new ProfileStore(context); fresh.load();
+  assert.equal(fresh.get(input.id).dockBackground, input.dockBackground);
+  for (const dockBackground of ['red', '#123', '#11223300', ['#222222']]) {
+    assert.throws(() => fresh.save({ ...input, dockBackground }), /Dock background/);
+  }
+  fresh.save({ ...input, dockBackground: null, dockIcon: 'blue' });
+  assert.equal(fresh.get(input.id).dockBackground, undefined);
+  assert.equal(fresh.get(input.id).dockIcon, 'blue');
+});

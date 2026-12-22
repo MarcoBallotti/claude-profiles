@@ -1,5 +1,6 @@
 const $ = selector => document.querySelector(selector);
 const icons = {
+  cloud: '<path d="M6 17a4.5 4.5 0 0 1-.7-8.94A6.7 6.7 0 0 1 18.4 9a4 4 0 0 1-.4 8M12 11v10m-3.5-3.5L12 21l3.5-3.5"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', close: '<path d="m6 6 12 12M18 6 6 18"/>',
   drive: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 13h18M7 16h.01M11 16h.01"/>',
@@ -46,10 +47,8 @@ async function refresh() {
     $('#content').setAttribute('aria-busy', 'false');
     $('#new-profile').disabled = !!state.loadError; $('#import-profile').disabled = !!state.loadError;
     $('#settings').disabled = !!state.loadError;
-    $('#install-update').hidden = !state.update;
-    $('#install-update').disabled = !!state.update?.installing || state.checkingUpdate || state.syncing;
     renderUpdates();
-    $('#update-label').textContent = state.update?.installing ? 'Installing…' : 'Install update';
+    renderDownload();
     if (state.preview) $('#local-label').textContent = 'Preview · launches disabled';
     renderList(); renderDetail();
     $('#footer').textContent = `Desktop ${state.installed.desktop ? 'detected' : 'not found'}  ·  Code ${state.installed.code ? 'detected' : 'not found'}  ·  ${state.platform === 'darwin' ? 'macOS' : state.platform === 'win32' ? 'Windows' : 'Linux'}  ·  v${state.version}`;
@@ -104,7 +103,7 @@ function dockFields(profile) {
     <div id="dock-options"${profile?.customDock ? '' : ' hidden'}>
       <p class="disclaimer">Use Settings → Updates to refresh this copy. Claude’s built-in updater requires the original signature.</p>
       ${field('Dock name', 'dockName', profile?.dockName, profile?.name || 'Use the profile name')}
-      <fieldset class="dock-icon-picker"><legend>Dock icon</legend>
+      <fieldset class="dock-icon-picker"><legend>Claude icon background</legend>
         <div id="dock-icons" class="dock-icon-grid" aria-busy="true" aria-live="polite">
           <input type="hidden" name="dockIcon" value="${escape(profile?.dockIcon || 'default')}">
           <p class="disclaimer">Loading icons…</p>
@@ -121,10 +120,33 @@ async function loadDockPreviews(profile) {
   try {
     const previews = await request('dockPreviews');
     if (!grid.isConnected) return;
-    grid.innerHTML = Object.entries(dockColors).map(([value, title]) => `<label class="dock-icon-option">
-      <input type="radio" name="dockIcon" value="${value}" ${(profile?.dockIcon || 'default') === value ? 'checked' : ''}>
-      <span><img src="${escape(previews[value])}" width="48" height="48" alt=""><span>${title}</span></span>
-    </label>`).join('');
+    const custom = profile?.dockBackground || '#168c82';
+    const current = profile?.dockBackground ? 'custom' : profile?.dockIcon || 'default';
+    const preview = await request('dockPreviews', { background: custom });
+    if (!grid.isConnected) return;
+    grid.innerHTML = Object.entries({ ...dockColors, custom: 'Custom' }).map(([value, title]) => `<label class="dock-icon-option">
+      <input type="radio" name="dockIcon" value="${value}" ${current === value ? 'checked' : ''}>
+      <span><img src="${escape(value === 'custom' ? preview : previews[value])}" width="64" height="64" alt=""><span>${title}</span></span>
+    </label>`).join('') + `<label class="custom-background" ${current === 'custom' ? '' : 'hidden'}>
+      <input type="color" name="dockBackground" value="${escape(custom)}">Choose a background <output>${escape(custom.toUpperCase())}</output>
+    </label>`;
+    const picker = grid.querySelector('[type=color]');
+    grid.addEventListener('change', () => {
+      picker.parentElement.hidden = !grid.querySelector('[value=custom]').checked;
+    });
+    let timer;
+    picker.addEventListener('input', () => {
+      const background = picker.value;
+      grid.querySelector('output').textContent = background.toUpperCase();
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        if (!grid.isConnected) return;
+        try {
+          const url = await request('dockPreviews', { background });
+          if (picker.value === background) grid.querySelector('[value=custom] + span img').src = url;
+        } catch (error) { if (grid.isConnected) formError(error); }
+      }, 70);
+    });
   } catch (error) {
     if (grid.isConnected) grid.querySelector('p').textContent = error.message;
   } finally {
@@ -141,7 +163,12 @@ function profileEditor(profile) {
     ${state.platform === 'darwin' ? dockFields(profile) : ''}
     ${profile && !profile.original ? '<button type="button" class="danger" id="remove-profile">Remove from list</button><p class="disclaimer">Removing a profile keeps its data. Restore it from Settings.</p>' : ''}`,
   profile ? 'Save changes' : 'Create profile', async data => {
-    const dock = state.platform === 'darwin' ? { customDock: data.has('customDock'), dockName: data.get('dockName'), dockIcon: data.get('dockIcon') } : {};
+    const custom = data.get('dockIcon') === 'custom';
+    const dock = state.platform === 'darwin' ? {
+      customDock: data.has('customDock'), dockName: data.get('dockName'),
+      dockIcon: custom ? 'default' : data.get('dockIcon'),
+      dockBackground: data.has('dockBackground') ? (custom ? data.get('dockBackground') : null) : profile?.dockBackground,
+    } : {};
     const result = await request('saveProfile', { id: profile?.id, name: data.get('name'), note: data.get('note'), color: data.get('color'), desktop: data.has('desktop'), code: data.has('code'), ...dock });
     selected = result.id; await refresh();
   });
@@ -168,6 +195,39 @@ function bindPickers() {
   }));
   dialog.querySelectorAll('[data-clear]').forEach(button => button.addEventListener('click', () => { dialog.querySelector(`[name="${button.dataset.clear}"]`).value = ''; }));
 }
+function renderDownload() {
+  const { update } = state;
+  $('.update-control').hidden = !update;
+  if (!update) return;
+  const { progress, installing, size, version } = update;
+  const button = $('#install-update');
+  button.setAttribute('aria-busy', String(installing));
+  button.setAttribute('aria-disabled', String(installing || state.checkingUpdate || state.syncing));
+  const mb = bytes => (bytes / 1e6).toFixed(1) + ' MB';
+  const phase = progress?.phase;
+  const title = !installing ? 'Update available' : phase === 'verifying' ? 'Verifying update…'
+    : phase === 'installing' ? 'Installing update…' : 'Downloading update…';
+  let detail = `v${version} · ${mb(size)}`;
+  if (installing) {
+    const { received = 0, seconds } = progress || {};
+    const eta = seconds ? (seconds < 60 ? `${seconds}s` : `${Math.ceil(seconds / 60)} min`) : '';
+    detail = `${mb(received)} of ${mb(size)} · ${Math.floor(100 * received / size)}%${eta ? ' · ~' + eta + ' left' : ''}`;
+    $('#update-bar').max = size;
+    $('#update-bar').value = received;
+  }
+  $('#update-bar').hidden = !installing;
+  $('#update-label').textContent = title;
+  $('#update-info').textContent = detail;
+  button.setAttribute('aria-label', installing ? title : `Install Claude Profiles ${version} and restart`);
+  if ($('#settings-download')) $('#settings-download').textContent = title + ' ' + detail;
+}
+window.profiles.onProgress(progress => {
+  if (!state?.update) return;
+  state.update.installing = true;
+  state.update.progress = progress;
+  renderDownload();
+});
+
 function renderUpdates() {
   const panel = $('#updates-panel');
   if (!panel) return;
@@ -184,6 +244,7 @@ function renderUpdates() {
     <br>${checkingUpdate ? 'Checking…' : state.checkError ? escape(state.checkError) : update ? 'Update available' : checked ? 'Up to date' : 'Waiting for first check'}
     </div>${button(checkingUpdate ? 'Checking…' : 'Check now', 'checkUpdates')}</div>
     ${update ? button(update.installing ? 'Installing…' : 'Install update and restart', 'installUpdate') : ''}
+    ${update?.installing ? '<p class="disclaimer" id="settings-download"></p>' : ''}
     <p class="disclaimer">Checks GitHub every 15 minutes. ${checked ? 'Last successful check · ' + escape(checked) : ''}</p>
     <div class="folder"><div><strong>Claude Desktop ${escape(desktop?.version)}</strong>
       ${desktop?.error ? escape(desktop.error) : 'Update the original Claude app first. Refresh your Dock copies here to keep their names and icons.'}
@@ -220,6 +281,7 @@ function settings() {
   });
   bindPickers();
   renderUpdates();
+  renderDownload();
   $('#updates-panel')?.addEventListener('click', handleUpdate);
   dialog.querySelectorAll('[data-restore]').forEach(button => button.addEventListener('click', async () => {
     try { await request('restoreProfile', { id: button.dataset.restore }); await refresh(); settings(); } catch (error) { formError(error); }
@@ -297,7 +359,9 @@ $('#content').addEventListener('click', async event => {
   } catch (error) { notice(error.message, true); button.disabled = false; }
 });
 $('#install-update').addEventListener('click', async event => {
-  event.currentTarget.disabled = true;
+  if (!state.update || event.currentTarget.getAttribute('aria-disabled') === 'true') return;
+  state.update.installing = true;
+  renderDownload();
   try { await request('installUpdate'); }
   catch (error) { notice(error.message, true); await refresh(); }
 });

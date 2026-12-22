@@ -119,6 +119,7 @@ export class ProfileStore {
     if (p.dockName !== undefined && (typeof p.dockName !== 'string' || p.dockName !== p.dockName.trim() ||
         [...graphemes.segment(p.dockName)].length > 48 || control.test(p.dockName))) fail('Keep the Dock name to 48 characters without control characters.');
     if (p.dockIcon !== undefined && !['default', ...COLORS].includes(p.dockIcon)) fail('Choose a Dock icon.');
+    if (p.dockBackground !== undefined && (typeof p.dockBackground !== 'string' || !/^#[a-f0-9]{6}$/i.test(p.dockBackground))) fail('Choose a valid Dock background.');
     if (p.customDock !== undefined && typeof p.customDock !== 'boolean') fail('Invalid Dock customization setting.');
     if (!COLORS.includes(p.color)) fail('Choose a profile color.');
     if (typeof p.desktop !== 'boolean' || typeof p.code !== 'boolean' || (!p.desktop && !p.code)) fail('Enable Desktop, Code, or both.');
@@ -137,6 +138,7 @@ export class ProfileStore {
     const profile = { ...(existing || this.managed()), name: String(input.name ?? '').trim(),
       note: String(input.note ?? '').trim(), color: input.color, desktop: input.desktop, code: input.code };
     if (Object.hasOwn(input, 'customDock')) {
+      if (Object.hasOwn(input, 'dockBackground')) profile.dockBackground = input.dockBackground ?? undefined;
       Object.assign(profile, { customDock: input.customDock, dockName: String(input.dockName ?? '').trim(), dockIcon: input.dockIcon });
     }
     this.validateFields(profile, !existing || profile.note !== existing.note);

@@ -1,3 +1,4 @@
+import { downloadMeter } from './progress.mjs';
 import { removeStagingDirectory } from './bundle-files.mjs';
 import fs from 'node:fs/promises';
 import { createWriteStream, constants, renameSync } from 'node:fs';
@@ -42,7 +43,7 @@ export async function checkMacUpdate(arch, version, build) {
   return { latest, update: selectMacUpdate(assets, arch, version, build) };
 }
 
-async function download(update, archive) {
+async function download(update, archive, meter) {
   const response = await fetch(`https://github.com/${repository}/releases/download/${tag}/${update.name}`, {
     signal: AbortSignal.timeout(300000),
   });
@@ -54,13 +55,14 @@ async function download(update, archive) {
       received += chunk.length;
       if (received > update.size) return callback(new Error('The update exceeded its expected size.'));
       hash.update(chunk);
+      meter(received);
       callback(null, chunk);
     },
   }), createWriteStream(archive, { flags: 'wx', mode: 0o600 }));
   if (received !== update.size || hash.digest('hex') !== update.digest) throw new Error('The downloaded update failed its checksum.');
 }
 
-export async function installMacUpdate(update, bundle, executable, restart) {
+export async function installMacUpdate(update, bundle, executable, restart, report = () => {}) {
   const parent = path.dirname(bundle);
   try { await fs.access(parent, constants.W_OK); }
   catch { throw new Error('Move Claude Profiles to a writable Applications folder and reopen it to install updates.'); }
@@ -71,7 +73,10 @@ export async function installMacUpdate(update, bundle, executable, restart) {
     const archive = path.join(staging, 'update.zip');
     const unpacked = path.join(staging, 'unpacked');
     const next = path.join(unpacked, 'Claude Profiles.app');
-    await download(update, archive);
+    const meter = downloadMeter(update.size, report);
+    meter(0);
+    await download(update, archive, meter);
+    meter(update.size, 'verifying');
     await exec('/usr/bin/ditto', ['-x', '-k', archive, unpacked], { timeout: 120000 });
     await exec('/usr/bin/codesign', ['--verify', '--deep', '--strict', '-R', `=identifier "${bundleId}"`, next], { timeout: 30000 });
     const plist = path.join(next, 'Contents', 'Info.plist');
@@ -81,6 +86,7 @@ export async function installMacUpdate(update, bundle, executable, restart) {
       throw new Error('The update bundle does not match the published build.');
     }
     await fs.access(path.join(next, path.relative(bundle, executable)), constants.X_OK);
+    meter(update.size, 'installing');
     renameSync(bundle, backup);
     let replaced = false;
     try {

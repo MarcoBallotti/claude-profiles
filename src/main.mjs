@@ -20,7 +20,7 @@ if (preview) app.setPath('userData', path.join(previewRoot, 'Shell'));
 let window, tray, store, launcher, loadError, quitting = false, timer;
 const updatesEnabled = app.isPackaged && !preview && process.platform === 'darwin';
 const appBundle = path.resolve(process.execPath, '../../..');
-let update, updateTimer, installingUpdate = false, checkingUpdate = false;
+let progress, update, updateTimer, installingUpdate = false, checkingUpdate = false;
 let desktopUpdates, latest, checkedAt, checkError, currentBuild, lastNotice, scanning;
 let syncing = false;
 let status = { running: [], statusAvailable: false };
@@ -124,10 +124,13 @@ async function installUpdate() {
   if (!updatesEnabled || !update || installingUpdate || syncing || checkingUpdate || [...busy].some(key => key !== 'status')) throw new Error('There is no update ready to install.');
   installingUpdate = true; changed();
   try {
-    await installMacUpdate(update, appBundle, process.execPath, () => app.relaunch({ execPath: process.execPath }));
+    await installMacUpdate(update, appBundle, process.execPath, () => app.relaunch({ execPath: process.execPath }), value => {
+      progress = value;
+      if (window && !window.isDestroyed()) window.webContents.send('profiles:progress', value);
+    });
     app.quit();
   } catch (error) {
-    installingUpdate = false; changed();
+    progress = null; installingUpdate = false; changed();
     void refreshUpdate();
     throw error;
   }
@@ -232,12 +235,12 @@ ipcMain.handle('profiles:action', async (event, action, input = {}) => {
       case 'state': value = { ...(store.state || { profiles: [], archived: [], settings: {} }), ...status,
         platform: process.platform, version: app.getVersion(), preview, loadError, root: store.root,
         updatesEnabled, latest, checkedAt, checkError, checkingUpdate, currentBuild, desktopUpdates, syncing,
-        update: update ? { version: update.version, build: update.build, installing: installingUpdate } : null,
+        update: update ? { version: update.version, size: update.size, progress, build: update.build, installing: installingUpdate } : null,
         busy: [...busy].filter(id => id !== 'status'), installed: loadError ? {} : await launcher.detect() }; break;
       case 'checkUpdates': if (updatesEnabled) await refreshUpdate(); break;
       case 'syncProfiles': await syncProfiles(input.id); break;
       case 'installUpdate': await installUpdate(); break;
-      case 'dockPreviews': value = await launcher.dockPreviews(); break;
+      case 'dockPreviews': value = await launcher.dockPreviews(input.background); break;
       case 'saveProfile': value = store.save(input); changed(); break;
       case 'removeProfile': store.remove(input.id); changed(); break;
       case 'restoreProfile': store.restore(input.id); changed(); break;

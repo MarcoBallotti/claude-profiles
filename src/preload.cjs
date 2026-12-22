@@ -6,6 +6,11 @@ contextBridge.exposeInMainWorld('profiles', Object.freeze({
     if (!actions.has(action)) return Promise.reject(new Error('Unknown action.'));
     return ipcRenderer.invoke('profiles:action', action, payload);
   },
+  onProgress: callback => {
+    const listener = (_event, value) => callback(value);
+    ipcRenderer.on('profiles:progress', listener);
+    return () => ipcRenderer.removeListener('profiles:progress', listener);
+  },
   onChange: callback => {
     const listener = () => callback();
     ipcRenderer.on('profiles:changed', listener);
