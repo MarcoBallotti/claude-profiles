@@ -34,7 +34,7 @@ jobs:
             args: --linux --x64
             artifact: linux-x64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -114,6 +114,12 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/download-artifact@v4
         with:
           pattern: macos-*
@@ -137,6 +143,12 @@ jobs:
               gh release upload main-builds "$archive" --repo "$GITHUB_REPOSITORY"
             fi
           done
+      - name: Verify the public feed with the app updater
+        run: node scripts/verify-channel.mjs "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+      - name: Keep the last three builds per architecture
+        shell: bash
+        run: |
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/main-builds" --jq .id)
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$release_id/assets?per_page=100" --slurp |
             jq -r 'flatten | map(select(.state == "uploaded") |
               . + (.name | capture("-main-(?<run>[0-9]+)\\.(?<attempt>[0-9]+)-mac-(?<arch>arm64|x64)\\.zip$"))) |

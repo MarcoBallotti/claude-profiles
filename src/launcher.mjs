@@ -4,7 +4,8 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { desktopPlan, terminalPlan, terminalScript, findExecutable, isolatedEnvironment, windowsDesktopCommands } from './core/platform.mjs';
 
-import { activateMacDesktop, macDesktopProcesses, macProcessForProfile, prepareMacDockApp } from './core/mac-dock.mjs';
+import { macDockIcons } from './core/mac-icons.mjs';
+import { activateMacDesktop, macDesktopProcesses, macProcessForProfile, prepareMacDockApp, desktopVersion, dockStatus, quitDockCopy } from './core/mac-dock.mjs';
 
 const exec = promisify(execFile);
 const powershell = () => path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -37,6 +38,48 @@ export class Launcher {
     }
     return { desktop, code: findExecutable('code', settings.cliExecutable) };
   }
+  async dockPreviews() {
+    const source = process.platform === 'darwin' && (await this.detect()).desktop;
+    if (!source) throw new Error('Install Claude Desktop to preview its Dock icons.');
+    const icons = await macDockIcons(source);
+    return Object.fromEntries(Object.entries(icons).map(([key, icon]) => [key, icon.preview]));
+  }
+  async dockIcon(profile, source) {
+    return profile.dockIcon && profile.dockIcon !== 'default' ? (await macDockIcons(source))[profile.dockIcon].file : null;
+  }
+  async desktopUpdates() {
+    const source = (await this.detect()).desktop;
+    if (!source) return { error: 'Select the original Claude Desktop app in Settings.' };
+    const version = await desktopVersion(source);
+    const processes = await macDesktopProcesses();
+    const rows = [];
+    for (const profile of this.store.state.profiles.filter(p => p.desktop)) {
+      if (!profile.customDock) { rows.push({ id: profile.id, version, original: true }); continue; }
+      const running = macProcessForProfile(processes, profile, this.store.root, source);
+      const row = await dockStatus(profile, source, this.store.root, await this.dockIcon(profile, source), running);
+      rows.push({ ...row, pending: row.pending || row.version !== version });
+    }
+    return { version, rows };
+  }
+  async updateDock(id, confirmRestart) {
+    const profile = this.store.get(id);
+    const source = (await this.detect()).desktop;
+    if (this.preview || process.platform !== 'darwin' || !profile.desktop || !profile.customDock || !source) {
+      throw new Error('This profile cannot be updated.');
+    }
+    const running = macProcessForProfile(await macDesktopProcesses(), profile, this.store.root, source);
+    const icon = await this.dockIcon(profile, source);
+    if (running) {
+      if (running.bundle === source) throw new Error('Quit the original Claude app first, then update this profile.');
+      if (!await confirmRestart(profile.name)) return;
+      await quitDockCopy(running, this.store.root, id);
+    }
+    if (macProcessForProfile(await macDesktopProcesses(), profile, this.store.root, source)) {
+      throw new Error('Claude reopened. Quit this profile and retry.');
+    }
+    await prepareMacDockApp(profile, source, this.store.root, icon);
+    if (running) await this.desktop(id);
+  }
   async desktop(id) {
     if (this.preview) throw new Error('Launching Claude is disabled in preview mode.');
     const profile = this.store.get(id);
@@ -51,7 +94,11 @@ export class Launcher {
     if (running && (await macDesktopProcesses()).some(item => item.pid === running.pid)) {
       throw new Error('Claude Desktop is already open for this profile. Select its window in the Dock.');
     }
-    const bundle = profile.customDock ? await prepareMacDockApp(profile, executable, this.store.root) : executable;
+    let bundle = executable;
+    if (profile.customDock) {
+      const icon = await this.dockIcon(profile, executable);
+      bundle = await prepareMacDockApp(profile, executable, this.store.root, icon);
+    }
     const plan = desktopPlan(profile, bundle);
     // Launch Services must use this specific bundle even if another Claude profile has the same identifier.
     if (profile.original) plan.args.unshift('-n');

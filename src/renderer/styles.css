@@ -139,3 +139,19 @@ legend { font-weight: 600; font-size: 13px; margin-bottom: 10px; }
 #install-update { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 #install-update .icon { width: 16px; height: 16px; }
 #dock-options { display: grid; gap: 10px; margin-top: 10px; }
+
+.dock-icon-picker { min-width: 0; margin: 4px 0 0; }
+.dock-icon-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 8px; }
+.dock-icon-grid > p { grid-column: 1 / -1; }
+.dock-icon-option { position: relative; cursor: pointer; }
+.dock-icon-option > input { position: absolute; opacity: 0; }
+.dock-icon-option > span { display: grid; justify-items: center; gap: 4px; padding: 8px 4px; min-height: 76px; border: 1px solid var(--rule); border-radius: 10px; font-size: 12px; text-align: center; }
+.dock-icon-option img { display: block; object-fit: contain; }
+.dock-icon-option:hover > span { background: var(--surface); }
+.dock-icon-option > input:checked + span { border-color: var(--accent); background: var(--selection); font-weight: 600; }
+.dock-icon-option > input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.updates { border-bottom: 1px solid var(--rule); padding-bottom: 4px; }
+.updates .folder { align-items: center; font-size: 13px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.updates .folder button { flex-shrink: 0; }
+.updates .disclaimer { padding-bottom: 14px; border-bottom: 1px solid var(--rule); }

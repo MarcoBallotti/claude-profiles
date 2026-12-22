@@ -55,7 +55,30 @@ Download a **v0.2.1 preview** installer below or browse [all GitHub releases](ht
 
 **Preview release:** packages and unit tests are built on all three operating systems. Interactive Claude sign-in flows have not been verified on every OS/install channel. Desktop multi-profile behavior is experimental and may change when Claude updates. Please report your OS, Claude version and installation channel with compatibility issues.
 
-Mac bundles use ad-hoc signatures verified during the build; they are not signed with an Apple Developer ID or notarized. Windows builds are not code-signed. The operating system may ask you to confirm the publisher. Release checksums are provided in `SHA256SUMS.txt`.
+Windows preview builds are unsigned. Tagged releases include `SHA256SUMS.txt`.
+
+### Updates on macOS
+
+Open **Settings → Updates** to compare your installed version with the latest [main build](https://github.com/MarcoBallotti/claude-profiles/releases/tag/main-builds). **Check now** refreshes both the GitHub feed and local profile status. **Install update** downloads the matching ZIP, verifies its GitHub checksum, bundle signature, identifier and versions, then restarts Claude Profiles. This preview channel follows pushes to main. It trusts the public GitHub repository and uses ad-hoc signatures.
+
+Update the original Claude Desktop app first. Its updater cannot install Anthropic updates into locally signed Dock copies. Use **Update** or **Update all** to rebuild those copies with their saved names and icons. Save your work before confirming a restart. Closed profiles stay closed. Opening a profile also refreshes its copy when necessary.
+
+### First launch on macOS
+
+The official macOS previews use an ad-hoc signature. Apple notarization is unavailable for these previews. After copying the app to Applications, you can verify its bundle signature in Terminal.
+
+```sh
+codesign --verify --deep --strict --verbose=2 "/Applications/Claude Profiles.app"
+```
+
+If verification succeeds and the alert only says the developer cannot be verified, open **System Settings → Privacy & Security → Open Anyway** after the first launch attempt. If macOS reports damage or moves the app to the Trash, download a fresh copy from GitHub Releases and verify it again before opening. [Apple's macOS app alerts guide](https://support.apple.com/en-us/102445)
+
+For a trusted copy downloaded from this repository, the commands below verify the signature and remove the download quarantine from Claude Profiles only. Use this if Gatekeeper blocks the ad-hoc signed preview because the developer cannot be verified.
+
+```sh
+codesign --verify --deep --strict "/Applications/Claude Profiles.app" &&
+  xattr -dr com.apple.quarantine "/Applications/Claude Profiles.app"
+```
 
 Claude Desktop and Claude Code must be installed separately. Linux Desktop support follows the [official Claude Linux beta](https://code.claude.com/docs/en/desktop-linux), currently for Ubuntu 22.04+/Debian 12+. On other distributions, use Claude Code. Windows launches the native CLI, not a WSL installation.
 
@@ -158,7 +181,7 @@ test/           Cross-platform core tests
 .github/        Native builds, tests and preview releases
 ```
 
-The renderer has no Node integration and uses context isolation, sandboxing, blocked remote navigation and an offline Content Security Policy. Runtime code uses only Electron and Node built-ins. There are no analytics or background update checks in this launcher.
+The renderer has no Node integration and uses context isolation, sandboxing, blocked remote navigation and an offline Content Security Policy. Runtime code uses only Electron and Node built-ins. There are no analytics. Packaged macOS builds contact GitHub for update metadata on startup and every 15 minutes.
 
 ## Limitations worth knowing
 

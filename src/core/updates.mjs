@@ -1,3 +1,4 @@
+import { removeStagingDirectory } from './bundle-files.mjs';
 import fs from 'node:fs/promises';
 import { createWriteStream, constants, renameSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -33,9 +34,12 @@ export async function checkMacUpdate(arch, version, build) {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Claude-Profiles' },
     signal: AbortSignal.timeout(15000),
   });
-  if (response.status === 404) return null;
+  if (response.status === 404) throw new Error('The update channel is unavailable.');
   if (!response.ok) throw new Error('GitHub could not check for updates.');
-  return selectMacUpdate((await response.json()).assets, arch, version, build);
+  const { assets } = await response.json();
+  const latest = selectMacUpdate(assets, arch, '0.0.0', '');
+  if (!latest) throw new Error('No compatible build is published.');
+  return { latest, update: selectMacUpdate(assets, arch, version, build) };
 }
 
 async function download(update, archive) {
@@ -94,6 +98,6 @@ export async function installMacUpdate(update, bundle, executable, restart) {
       throw error;
     }
   } finally {
-    if (!preserveBackup) await fs.rm(staging, { recursive: true, force: true }).catch(() => {});
+    if (!preserveBackup) await removeStagingDirectory(staging).catch(() => {});
   }
 }

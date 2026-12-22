@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, dialog, shell, clipboard, session } from 'electron';
+import { Notification, app, BrowserWindow, Menu, Tray, nativeImage, nativeTheme, ipcMain, dialog, shell, clipboard, session } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +21,8 @@ let window, tray, store, launcher, loadError, quitting = false, timer;
 const updatesEnabled = app.isPackaged && !preview && process.platform === 'darwin';
 const appBundle = path.resolve(process.execPath, '../../..');
 let update, updateTimer, installingUpdate = false, checkingUpdate = false;
+let desktopUpdates, latest, checkedAt, checkError, currentBuild, lastNotice, scanning;
+let syncing = false;
 let status = { running: [], statusAvailable: false };
 const selectedFolders = new Set();
 const selectedExecutables = new Set();
@@ -51,20 +53,75 @@ async function initialize() {
   timer = setInterval(refreshStatus, 10000); timer.unref();
 }
 
+function notifyUpdates() {
+  const count = desktopUpdates?.rows?.filter(row => row.pending && row.version).length || 0;
+  const key = JSON.stringify([update?.name, count, desktopUpdates?.version]);
+  if (key === lastNotice || syncing) return;
+  lastNotice = key;
+  if ((!update && !count) || !Notification.isSupported()) return;
+  const body = [update && `Claude Profiles ${update.version} is available.`,
+    count && `${count} Dock ${count === 1 ? 'copy needs' : 'copies need'} updating.`].filter(Boolean).join(' ');
+  const notification = new Notification({ title: 'Updates available', body });
+  notification.on('click', () => showWindow('settings'));
+  notification.show();
+}
+
+async function scanDesktop() {
+  if (process.platform !== 'darwin' || preview || loadError) return;
+  while (scanning) await scanning;
+  scanning = launcher.desktopUpdates().catch(error => ({ error: error.message }));
+  desktopUpdates = await scanning;
+  scanning = null;
+  changed();
+}
+
 async function refreshUpdate() {
-  if (checkingUpdate || installingUpdate) return;
-  checkingUpdate = true;
+  if (checkingUpdate || installingUpdate || syncing) return;
+  checkingUpdate = true; changed();
   try {
+    await scanDesktop();
+    if (!updatesEnabled) return;
     const { mainBuild } = JSON.parse(fs.readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8'));
-    const next = await checkMacUpdate(process.arch, app.getVersion(), typeof mainBuild === 'string' ? mainBuild.replace('-', '.') : '');
-    if (!installingUpdate && next?.name !== update?.name) { update = next; changed(); }
+    currentBuild = typeof mainBuild === 'string' ? mainBuild.replace('-', '.') : '';
+    ({ latest, update } = await checkMacUpdate(process.arch, app.getVersion(), currentBuild));
+    checkError = null;
+    checkedAt = Date.now();
   } catch (error) {
-    console.warn('Could not check for a Claude Profiles update:', error.message);
-  } finally { checkingUpdate = false; }
+    checkError = error.message;
+    update = latest = null;
+  } finally {
+    checkingUpdate = false; changed(); notifyUpdates();
+  }
+}
+
+async function syncProfiles(id) {
+  if (!updatesEnabled || syncing || installingUpdate || checkingUpdate || [...busy].some(key => key !== 'status')) {
+    throw new Error('Wait for the current operation to finish.');
+  }
+  syncing = true; changed();
+  try {
+    await scanDesktop();
+    if (desktopUpdates.error) throw new Error(desktopUpdates.error);
+    const rows = desktopUpdates.rows.filter(row => row.pending && (!id || row.id === id));
+    for (const row of rows) {
+      await launcher.updateDock(row.id, async name => {
+        const { response } = await dialog.showMessageBox(window, {
+          type: 'question', buttons: ['Cancel', 'Restart profile'], defaultId: 0, cancelId: 0,
+          message: `Restart ${name} to apply the update?`,
+          detail: 'Save your work first. This will quit and reopen only this Claude profile.',
+        });
+        return response === 1;
+      });
+    }
+  } finally {
+    await scanDesktop();
+    syncing = false; changed();
+    await refreshStatus();
+  }
 }
 
 async function installUpdate() {
-  if (!updatesEnabled || !update || installingUpdate) throw new Error('There is no update ready to install.');
+  if (!updatesEnabled || !update || installingUpdate || syncing || checkingUpdate || [...busy].some(key => key !== 'status')) throw new Error('There is no update ready to install.');
   installingUpdate = true; changed();
   try {
     await installMacUpdate(update, appBundle, process.execPath, () => app.relaunch({ execPath: process.execPath }));
@@ -104,7 +161,10 @@ async function refreshStatus() {
   busy.add('status');
   try {
     const next = await launcher.status();
-    if (JSON.stringify(next) !== JSON.stringify(status)) { status = next; changed(); }
+    if (JSON.stringify(next) !== JSON.stringify(status)) {
+      status = next; changed();
+      if (updatesEnabled && desktopUpdates && !syncing) void scanDesktop();
+    }
   } finally { busy.delete('status'); }
 }
 function createTray() {
@@ -148,12 +208,13 @@ function createMenu() {
 }
 
 async function launch(kind, id, directory) {
-  if (busy.has(id)) throw new Error('This profile is already opening. Try again in a moment.');
+  if (syncing || installingUpdate || busy.has(id)) throw new Error('This profile is already opening. Try again in a moment.');
   busy.add(id); changed();
   try {
     if (kind === 'desktop') await launcher.desktop(id);
     else await launcher.terminal(id, directory);
     setTimeout(refreshStatus, 1200).unref();
+    if (kind === 'desktop') void scanDesktop();
   } finally { busy.delete(id); changed(); }
 }
 
@@ -163,13 +224,20 @@ ipcMain.handle('profiles:action', async (event, action, input = {}) => {
         fileURLToPath(event.senderFrame.url) !== renderer) throw new Error('Untrusted request.');
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid request.');
     if (loadError && !['state', 'openDocs', 'reveal', 'installUpdate'].includes(action)) throw new Error(loadError);
+    if ((syncing || installingUpdate) && ['saveProfile', 'removeProfile', 'saveSettings', 'restoreProfile', 'importProfile'].includes(action)) {
+      throw new Error('Wait for the update to finish.');
+    }
     let value;
     switch (action) {
       case 'state': value = { ...(store.state || { profiles: [], archived: [], settings: {} }), ...status,
         platform: process.platform, version: app.getVersion(), preview, loadError, root: store.root,
-        update: update ? { build: update.build, installing: installingUpdate } : null,
+        updatesEnabled, latest, checkedAt, checkError, checkingUpdate, currentBuild, desktopUpdates, syncing,
+        update: update ? { version: update.version, build: update.build, installing: installingUpdate } : null,
         busy: [...busy].filter(id => id !== 'status'), installed: loadError ? {} : await launcher.detect() }; break;
+      case 'checkUpdates': if (updatesEnabled) await refreshUpdate(); break;
+      case 'syncProfiles': await syncProfiles(input.id); break;
       case 'installUpdate': await installUpdate(); break;
+      case 'dockPreviews': value = await launcher.dockPreviews(); break;
       case 'saveProfile': value = store.save(input); changed(); break;
       case 'removeProfile': store.remove(input.id); changed(); break;
       case 'restoreProfile': store.restore(input.id); changed(); break;
@@ -219,6 +287,7 @@ ipcMain.handle('profiles:action', async (event, action, input = {}) => {
       case 'openDocs': await shell.openExternal('https://github.com/MarcoBallotti/claude-profiles#readme'); break;
       default: throw new Error('Unknown action.');
     }
+    if (updatesEnabled && ['saveProfile', 'removeProfile', 'saveSettings', 'restoreProfile', 'importProfile'].includes(action)) void scanDesktop();
     return { ok: true, value };
   } catch (error) { return { ok: false, error: error.message || 'The action could not be completed.' }; }
 });

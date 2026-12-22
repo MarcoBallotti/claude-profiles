@@ -20,7 +20,7 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&a
 const initials = name => [...name.trim().split(/\s+/).slice(0, 2).map(word => [...word][0])].join('').toLocaleUpperCase();
 const avatar = (p, large = false) => `<div class="avatar ${escape(p.color)}${large ? ' large' : ''}" aria-hidden="true">${escape(initials(p.name))}</div>`;
 const colors = ['terracotta', 'sage', 'blue', 'plum', 'amber', 'graphite'];
-const dockColors = { terracotta: 'Orange', sage: 'Green', blue: 'Blue', plum: 'Purple', amber: 'Amber', graphite: 'Graphite' };
+const dockColors = { default: 'Original', terracotta: 'Orange', sage: 'Green', blue: 'Blue', plum: 'Purple', amber: 'Amber', graphite: 'Graphite' };
 let state, selected, undoID, dialogTask, refreshSequence = 0;
 let dialogBusy = false;
 const dialog = $('#dialog');
@@ -47,7 +47,8 @@ async function refresh() {
     $('#new-profile').disabled = !!state.loadError; $('#import-profile').disabled = !!state.loadError;
     $('#settings').disabled = !!state.loadError;
     $('#install-update').hidden = !state.update;
-    $('#install-update').disabled = !!state.update?.installing;
+    $('#install-update').disabled = !!state.update?.installing || state.checkingUpdate || state.syncing;
+    renderUpdates();
     $('#update-label').textContent = state.update?.installing ? 'Installing…' : 'Install update';
     if (state.preview) $('#local-label').textContent = 'Preview · launches disabled';
     renderList(); renderDetail();
@@ -101,14 +102,34 @@ function dockFields(profile) {
   return `<fieldset><legend>macOS Dock</legend>
     ${checkbox('Customize this profile in the Dock', 'customDock', profile?.customDock ?? false)}
     <div id="dock-options"${profile?.customDock ? '' : ' hidden'}>
+      <p class="disclaimer">Use Settings → Updates to refresh this copy. Claude’s built-in updater requires the original signature.</p>
       ${field('Dock name', 'dockName', profile?.dockName, profile?.name || 'Use the profile name')}
-      <label class="field">Dock icon<select name="dockIcon">
-        <option value="default">Claude icon</option>
-        ${colors.map(color => `<option value="${color}" ${profile?.dockIcon === color ? 'selected' : ''}>${dockColors[color]} cloud</option>`).join('')}
-      </select></label>
-      <p class="disclaimer">Applies the next time you quit and reopen Claude Desktop from this profile. macOS may ask you to sign in to Claude again.</p>
+      <fieldset class="dock-icon-picker"><legend>Dock icon</legend>
+        <div id="dock-icons" class="dock-icon-grid" aria-busy="true" aria-live="polite">
+          <input type="hidden" name="dockIcon" value="${escape(profile?.dockIcon || 'default')}">
+          <p class="disclaimer">Loading icons…</p>
+        </div>
+      </fieldset>
+      <p class="disclaimer">Quit Claude Desktop with ⌘Q, then reopen it from this profile to apply changes. macOS may ask for Keychain permission.</p>
     </div>
   </fieldset>`;
+}
+async function loadDockPreviews(profile) {
+  const grid = $('#dock-icons');
+  if (grid.dataset.loading) return;
+  grid.dataset.loading = 'true';
+  try {
+    const previews = await request('dockPreviews');
+    if (!grid.isConnected) return;
+    grid.innerHTML = Object.entries(dockColors).map(([value, title]) => `<label class="dock-icon-option">
+      <input type="radio" name="dockIcon" value="${value}" ${(profile?.dockIcon || 'default') === value ? 'checked' : ''}>
+      <span><img src="${escape(previews[value])}" width="48" height="48" alt=""><span>${title}</span></span>
+    </label>`).join('');
+  } catch (error) {
+    if (grid.isConnected) grid.querySelector('p').textContent = error.message;
+  } finally {
+    grid.setAttribute('aria-busy', 'false');
+  }
 }
 function profileEditor(profile) {
   openDialog(profile ? 'Edit your profile' : 'A new space.', 'A name and a color make each account easy to recognize.', `
@@ -124,8 +145,11 @@ function profileEditor(profile) {
     const result = await request('saveProfile', { id: profile?.id, name: data.get('name'), note: data.get('note'), color: data.get('color'), desktop: data.has('desktop'), code: data.has('code'), ...dock });
     selected = result.id; await refresh();
   });
-  dialog.querySelector('[name="customDock"]')?.addEventListener('change', event => {
+  const customizeDock = dialog.querySelector('[name="customDock"]');
+  if (customizeDock?.checked) void loadDockPreviews(profile);
+  customizeDock?.addEventListener('change', event => {
     $('#dock-options').hidden = !event.target.checked;
+    if (event.target.checked && $('#dock-icons').getAttribute('aria-busy') === 'true') void loadDockPreviews(profile);
   });
   $('#remove-profile')?.addEventListener('click', async () => {
     try { await request('removeProfile', { id: profile.id }); dialog.close(); await refresh(); notice(`${profile.name} removed from the list. Its files were kept.`, false, profile.id); }
@@ -144,8 +168,48 @@ function bindPickers() {
   }));
   dialog.querySelectorAll('[data-clear]').forEach(button => button.addEventListener('click', () => { dialog.querySelector(`[name="${button.dataset.clear}"]`).value = ''; }));
 }
+function renderUpdates() {
+  const panel = $('#updates-panel');
+  if (!panel) return;
+  const { desktopUpdates: desktop, update, latest, syncing, checkingUpdate } = state;
+  const disabled = syncing || checkingUpdate || update?.installing ? 'disabled' : '';
+  const button = (label, action, id = '') => `<button type="button" class="secondary" data-update="${action}" data-id="${escape(id)}" ${disabled}>${label}</button>`;
+  const version = (value, build) => `v${escape(value)}${build ? ' · build ' + escape(build) : ''}`;
+  const checked = state.checkedAt ? new Date(state.checkedAt).toLocaleString() : '';
+  const rows = desktop?.rows || [];
+  const count = rows.filter(row => row.pending).length;
+  panel.innerHTML = `<div class="folder"><div><strong>Claude Profiles</strong>
+    Installed · ${version(state.version, state.currentBuild)}
+    ${latest ? `<br>Latest on main · ${version(latest.version, latest.build)}` : ''}
+    <br>${checkingUpdate ? 'Checking…' : state.checkError ? escape(state.checkError) : update ? 'Update available' : checked ? 'Up to date' : 'Waiting for first check'}
+    </div>${button(checkingUpdate ? 'Checking…' : 'Check now', 'checkUpdates')}</div>
+    ${update ? button(update.installing ? 'Installing…' : 'Install update and restart', 'installUpdate') : ''}
+    <p class="disclaimer">Checks GitHub every 15 minutes. ${checked ? 'Last successful check · ' + escape(checked) : ''}</p>
+    <div class="folder"><div><strong>Claude Desktop ${escape(desktop?.version)}</strong>
+      ${desktop?.error ? escape(desktop.error) : 'Update the original Claude app first. Refresh your Dock copies here to keep their names and icons.'}
+    </div>${count > 1 ? button(syncing ? 'Updating…' : 'Update all', 'syncProfiles') : ''}</div>
+    ${rows.map(row => {
+      const profile = state.profiles.find(p => p.id === row.id);
+      if (!profile) return '';
+      return `<div class="folder"><div><strong>${escape(profile.name)}</strong>
+        ${escape(row.version || 'No copy yet')} · ${row.original ? 'Uses original' : row.pending ? row.running ? 'Restart required' : 'Refresh needed' : 'Up to date'}
+        </div>${row.pending ? button(syncing ? 'Updating…' : row.running ? 'Update & restart…' : row.version ? 'Update' : 'Create copy', 'syncProfiles', row.id) : ''}</div>`;
+    }).join('')}`;
+}
+async function handleUpdate(event) {
+  const button = event.target.closest('[data-update]');
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  $('#form-error').hidden = true;
+  try { await request(button.dataset.update, { id: button.dataset.id }); }
+  catch (error) {
+    if (dialog.open) formError(error);
+    else notice(error.message, true);
+  } finally { await refresh(); }
+}
 function settings() {
   openDialog('The apps on your device', 'Claude Profiles opens the Claude applications you already use.', `
+    ${state.updatesEnabled ? '<fieldset class="updates"><legend>Updates</legend><div id="updates-panel" aria-live="polite"></div></fieldset>' : ''}
     ${pathInput('Claude Desktop application', 'desktopExecutable', state.settings.desktopExecutable, 'desktop')}
     ${pathInput('Claude Code executable', 'cliExecutable', state.settings.cliExecutable, 'code')}
     <p class="disclaimer">Empty paths use automatic detection. On Windows, select the native claude.exe installer rather than an npm .cmd wrapper.</p>
@@ -155,6 +219,8 @@ function settings() {
     await request('saveSettings', Object.fromEntries(data)); await refresh();
   });
   bindPickers();
+  renderUpdates();
+  $('#updates-panel')?.addEventListener('click', handleUpdate);
   dialog.querySelectorAll('[data-restore]').forEach(button => button.addEventListener('click', async () => {
     try { await request('restoreProfile', { id: button.dataset.restore }); await refresh(); settings(); } catch (error) { formError(error); }
   }));

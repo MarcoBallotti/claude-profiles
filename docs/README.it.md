@@ -18,6 +18,12 @@ Puoi creare nuovi profili, assegnare colori, importare cartelle esistenti e copi
 
 La prima app SwiftUI per Mac viene riconosciuta automaticamente: il registro viene convertito nel nuovo formato, mantenendo i vecchi percorsi e il file originale.
 
+## Aggiornamenti su macOS
+
+Apri **Settings → Updates** per confrontare la versione installata con l’ultima [build di main](https://github.com/MarcoBallotti/claude-profiles/releases/tag/main-builds). Claude Profiles controlla GitHub all’avvio e ogni 15 minuti. **Check now** ripete il controllo. **Install update** scarica il pacchetto, verifica checksum, firma locale, identificativo e versioni, poi riavvia il programma. Il canale di anteprima dipende dal repository pubblico su GitHub.
+
+Aggiorna Claude Desktop dall’app originale. Le copie con icona personalizzata hanno una firma locale incompatibile con l’aggiornamento interno di Claude. In **Settings → Updates** scegli **Update** o **Update all** per rigenerarle con nomi e icone salvati. Prima di confermare un riavvio salva il lavoro. I profili chiusi rimangono chiusi e si aggiornano anche al prossimo avvio.
+
 ## Sistemi supportati
 
 | Sistema | Pacchetto | Terminale |
@@ -27,6 +33,23 @@ La prima app SwiftUI per Mac viene riconosciuta automaticamente: il registro vie
 | Linux x64 | AppImage o DEB | Terminali comuni, incluso quello di sistema |
 
 Claude Desktop su Linux segue i requisiti della beta ufficiale Anthropic: Ubuntu 22.04+ e Debian 12+. Su altre distribuzioni puoi usare la CLI. Su Windows non viene usata automaticamente un’installazione WSL.
+
+## Primo avvio su macOS
+
+Le anteprime pubblicate hanno una firma ad hoc. Dopo aver copiato l’app in Applicazioni, puoi verificare la firma da Terminale.
+
+```sh
+codesign --verify --deep --strict --verbose=2 "/Applications/Claude Profiles.app"
+```
+
+Se la verifica riesce e l’avviso riguarda solo lo sviluppatore non verificato, dopo il primo tentativo vai in **Impostazioni di Sistema → Privacy e sicurezza → Apri comunque**. Se macOS segnala che l’app è danneggiata o la sposta nel Cestino, scarica di nuovo il pacchetto da GitHub Releases e ripeti la verifica. [Guida Apple agli avvisi di macOS](https://support.apple.com/it-it/102445)
+
+Se Gatekeeper blocca l’anteprima perché lo sviluppatore non è verificabile, puoi rimuovere la quarantena dalla sola app scaricata da questo repository. Il secondo comando parte solo se la firma risulta valida.
+
+```sh
+codesign --verify --deep --strict "/Applications/Claude Profiles.app" &&
+  xattr -dr com.apple.quarantine "/Applications/Claude Profiles.app"
+```
 
 ## Login e compatibilità
 
