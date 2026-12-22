@@ -19,7 +19,26 @@ const icons = {
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || icons.circle}</svg>`;
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const initials = name => [...name.trim().split(/\s+/).slice(0, 2).map(word => [...word][0])].join('').toLocaleUpperCase();
-const avatar = (p, large = false) => `<div class="avatar ${escape(p.color)}${large ? ' large' : ''}" aria-hidden="true">${escape(initials(p.name))}</div>`;
+const iconKey = profile => profile.dockBackground || profile.dockIcon || 'default';
+let cachedIcons;
+async function profileIcons(next) {
+  if (next.platform !== 'darwin' || !next.installed.desktop || next.loadError) return {};
+  const backgrounds = [...new Set(next.profiles.map(p => p.dockBackground).filter(Boolean))].sort();
+  const key = JSON.stringify([next.installed.desktop, next.desktopUpdates?.version, backgrounds]);
+  if (cachedIcons?.key === key) return cachedIcons.images;
+  const images = await request('dockPreviews');
+  await Promise.all(backgrounds.map(async background => {
+    images[background] = await request('dockPreviews', { background });
+  }));
+  cachedIcons = { key, images };
+  return images;
+}
+function avatar(profile, large = false) {
+  const src = state.icons[iconKey(profile)];
+  const size = large ? ' large' : '';
+  if (src) return `<img class="avatar profile-icon${size}" alt="" src="${escape(src)}">`;
+  return `<div class="avatar ${escape(profile.color)}${size}" aria-hidden="true">${escape(initials(profile.name))}</div>`;
+}
 const colors = ['terracotta', 'sage', 'blue', 'plum', 'amber', 'graphite'];
 const dockColors = { default: 'Original', terracotta: 'Orange', sage: 'Green', blue: 'Blue', plum: 'Purple', amber: 'Amber', graphite: 'Graphite' };
 let state, selected, undoID, dialogTask, refreshSequence = 0;
@@ -40,6 +59,7 @@ async function refresh() {
   const seq = ++refreshSequence;
   try {
     const next = await request('state');
+    next.icons = await profileIcons(next).catch(() => ({}));
     if (seq !== refreshSequence) return;
     state = next;
     if (!state.profiles.some(p => p.id === selected)) selected = state.profiles.find(p => !p.original)?.id || state.profiles[0]?.id;
@@ -97,18 +117,20 @@ function field(label, name, value = '', placeholder = '', extra = '') {
 function checkbox(label, name, checked = true, help = '') {
   return `<label class="check"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><span>${label}${help ? `<small>${help}</small>` : ''}</span></label>`;
 }
-function dockFields(profile) {
-  return `<fieldset><legend>macOS Dock</legend>
-    ${checkbox('Customize this profile in the Dock', 'customDock', profile?.customDock ?? false)}
-    <div id="dock-options"${profile?.customDock ? '' : ' hidden'}>
-      <p class="disclaimer">Use Settings → Updates to refresh this copy. Claude’s built-in updater requires the original signature.</p>
-      ${field('Dock name', 'dockName', profile?.dockName, profile?.name || 'Use the profile name')}
-      <fieldset class="dock-icon-picker"><legend>Claude icon background</legend>
+function iconPicker(profile) {
+  return `<fieldset class="dock-icon-picker"><legend>Profile icon</legend>
         <div id="dock-icons" class="dock-icon-grid" aria-busy="true" aria-live="polite">
           <input type="hidden" name="dockIcon" value="${escape(profile?.dockIcon || 'default')}">
           <p class="disclaimer">Loading icons…</p>
         </div>
-      </fieldset>
+      </fieldset>`;
+}
+function dockFields(profile) {
+  return `<fieldset><legend>macOS Dock</legend>
+    ${checkbox('Use this icon and a custom name in the Dock', 'customDock', profile?.customDock ?? false)}
+    <div id="dock-options"${profile?.customDock ? '' : ' hidden'}>
+      <p class="disclaimer">Use Settings → Updates to refresh this copy. Claude’s built-in updater requires the original signature.</p>
+      ${field('Dock name', 'dockName', profile?.dockName, profile?.name || 'Use the profile name')}
       <p class="disclaimer">Quit Claude Desktop with ⌘Q, then reopen it from this profile to apply changes. macOS may ask for Keychain permission.</p>
     </div>
   </fieldset>`;
@@ -118,7 +140,7 @@ async function loadDockPreviews(profile) {
   if (grid.dataset.loading) return;
   grid.dataset.loading = 'true';
   try {
-    const previews = await request('dockPreviews');
+    const previews = state.icons.default ? state.icons : await request('dockPreviews');
     if (!grid.isConnected) return;
     const custom = profile?.dockBackground || '#168c82';
     const current = profile?.dockBackground ? 'custom' : profile?.dockIcon || 'default';
@@ -154,11 +176,11 @@ async function loadDockPreviews(profile) {
   }
 }
 function profileEditor(profile) {
-  openDialog(profile ? 'Edit your profile' : 'A new space.', 'A name and a color make each account easy to recognize.', `
+  openDialog(profile ? 'Edit your profile' : 'A new space.', 'Choose how this profile appears in Claude Profiles.', `
     ${field('Profile name', 'name', profile?.name, 'Work, Personal, Studio', 'required')}
     <label class="field">Optional label<textarea name="note" rows="2" placeholder="An email or company name">${escape(profile?.note || '')}</textarea></label>
     <p class="disclaimer">This is your label, not a verified account identity.</p>
-    <fieldset><legend>Color</legend><div class="colors">${colors.map(color => `<label class="color-option" title="${color}"><input type="radio" name="color" value="${color}" aria-label="${color}" ${(profile?.color || 'sage') === color ? 'checked' : ''}><span class="avatar ${color}"></span></label>`).join('')}</div></fieldset>
+    ${state.platform === 'darwin' ? iconPicker(profile) : `<fieldset><legend>Color</legend><div class="colors">${colors.map(color => `<label class="color-option" title="${color}"><input type="radio" name="color" value="${color}" aria-label="${color}" ${(profile?.color || 'sage') === color ? 'checked' : ''}><span class="avatar ${color}"></span></label>`).join('')}</div></fieldset>`}
     <fieldset><legend>Use this profile with</legend>${checkbox('Claude Desktop', 'desktop', profile?.desktop ?? true)}${checkbox('Claude Code in the terminal', 'code', profile?.code ?? true)}</fieldset>
     ${state.platform === 'darwin' ? dockFields(profile) : ''}
     ${profile && !profile.original ? '<button type="button" class="danger" id="remove-profile">Remove from list</button><p class="disclaimer">Removing a profile keeps its data. Restore it from Settings.</p>' : ''}`,
@@ -169,14 +191,13 @@ function profileEditor(profile) {
       dockIcon: custom ? 'default' : data.get('dockIcon'),
       dockBackground: data.has('dockBackground') ? (custom ? data.get('dockBackground') : null) : profile?.dockBackground,
     } : {};
-    const result = await request('saveProfile', { id: profile?.id, name: data.get('name'), note: data.get('note'), color: data.get('color'), desktop: data.has('desktop'), code: data.has('code'), ...dock });
+    const result = await request('saveProfile', { id: profile?.id, name: data.get('name'), note: data.get('note'), color: data.get('color') || profile?.color || 'sage', desktop: data.has('desktop'), code: data.has('code'), ...dock });
     selected = result.id; await refresh();
   });
   const customizeDock = dialog.querySelector('[name="customDock"]');
-  if (customizeDock?.checked) void loadDockPreviews(profile);
+  if (customizeDock) void loadDockPreviews(profile);
   customizeDock?.addEventListener('change', event => {
     $('#dock-options').hidden = !event.target.checked;
-    if (event.target.checked && $('#dock-icons').getAttribute('aria-busy') === 'true') void loadDockPreviews(profile);
   });
   $('#remove-profile')?.addEventListener('click', async () => {
     try { await request('removeProfile', { id: profile.id }); dialog.close(); await refresh(); notice(`${profile.name} removed from the list. Its files were kept.`, false, profile.id); }

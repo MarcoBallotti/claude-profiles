@@ -1,6 +1,6 @@
 {
   "name": "claude-profiles",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "Separate Claude accounts. One desktop. An open-source profile launcher for macOS, Windows and Linux.",
   "type": "module",
   "main": "src/main.mjs",

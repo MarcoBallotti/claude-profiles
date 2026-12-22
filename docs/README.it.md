@@ -20,7 +20,7 @@ La prima app SwiftUI per Mac viene riconosciuta automaticamente: il registro vie
 
 ## Aggiornamenti su macOS
 
-Quando è disponibile un aggiornamento, clicca sulla nuvola in basso a sinistra. Passaci sopra per vedere avanzamento e tempo stimato. Per le icone modifica il profilo, attiva **Customize this profile in the Dock** e scegli un colore oppure **Custom** per lo sfondo personalizzato. Il simbolo proviene dall’app Claude installata sul Mac.
+Quando è disponibile un aggiornamento, clicca sulla nuvola in basso a sinistra. Passaci sopra per vedere avanzamento e tempo stimato. In **Profile icon** scegli un colore oppure **Custom**. Al salvataggio l’icona appare nella barra laterale e nell’intestazione. Attiva **Use this icon and a custom name in the Dock** per usarla anche nel Dock. Il simbolo proviene dall’app Claude installata sul Mac.
 
 Apri **Settings → Updates** per confrontare la versione installata con l’ultima [build di main](https://github.com/MarcoBallotti/claude-profiles/releases/tag/main-builds). Claude Profiles controlla GitHub all’avvio e ogni 15 minuti. **Check now** ripete il controllo. **Install update** scarica il pacchetto, verifica checksum, firma locale, identificativo e versioni, poi riavvia il programma. Il canale di anteprima dipende dal repository pubblico su GitHub.
 

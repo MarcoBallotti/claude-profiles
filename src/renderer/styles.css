@@ -63,6 +63,7 @@ svg.icon, [data-icon] { display: inline-flex; width: 18px; height: 18px; flex-sh
 .amber { --profile-ink: var(--amber); --profile-bg: var(--amber-bg); }
 .graphite { --profile-ink: var(--muted); --profile-bg: var(--selection); }
 .avatar.large { width: 68px; height: 68px; border-radius: 19px; font-size: 27px; }
+.avatar.profile-icon { display: block; object-fit: contain; background: transparent; border-radius: 0; transform: scale(1.18); }
 .open-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
 .sidebar-bottom { padding-top: 16px; }
 .sidebar-bottom p { display: flex; align-items: center; gap: 7px; margin: 18px 6px 2px; font-size: 11px; color: var(--muted); }

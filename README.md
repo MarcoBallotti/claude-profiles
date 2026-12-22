@@ -59,7 +59,7 @@ Windows preview builds are unsigned. Tagged releases include `SHA256SUMS.txt`.
 
 ### Updates on macOS
 
-Click the cloud in the lower left when an update is available. Hover or focus it for download progress and a time estimate. To change a Dock icon, edit a profile, enable **Customize this profile in the Dock** and choose a preset or **Custom**. The launcher uses the local Claude icon.
+Click the cloud in the lower left when an update is available. Hover or focus it for download progress and a time estimate. Choose a **Profile icon** preset or **Custom** to update the sidebar and profile header. Enable **Use this icon and a custom name in the Dock** to apply it to Claude Desktop as well. The launcher uses the local Claude icon.
 
 Open **Settings → Updates** to compare your installed version with the latest [main build](https://github.com/MarcoBallotti/claude-profiles/releases/tag/main-builds). **Check now** refreshes both the GitHub feed and local profile status. **Install update** downloads the matching ZIP, verifies its GitHub checksum, bundle signature, identifier and versions, then restarts Claude Profiles. This preview channel follows pushes to main. It trusts the public GitHub repository and uses ad-hoc signatures.
 
